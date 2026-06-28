@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 导师 - 学习仪表盘</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/github-dark.min.css">
+</head>
+<body>
+    <div class="container">
+        <header class="dashboard-header">
+            <div class="header-left">
+                <div class="logo">🎓</div>
+                <div>
+                    <h1>AI 导师</h1>
+                    <p class="subtitle">个性化学习助手</p>
+                </div>
+            </div>
+            <div id="user-info" class="user-info" style="display:none">
+                <span id="current-username"></span>
+                <button id="btn-logout" class="btn btn-ghost btn-sm">退出</button>
+            </div>
+        </header>
+
+        <!-- Stats Cards -->
+        <section id="stats-section" class="stats-section">
+            <h2>📊 学习概览</h2>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-icon">📚</div>
+                    <div class="stat-value" id="stat-total">0</div>
+                    <div class="stat-label">总概念</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">✅</div>
+                    <div class="stat-value" id="stat-mastered">0</div>
+                    <div class="stat-label">已掌握</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">📈</div>
+                    <div class="stat-value mastery-percent" id="stat-percent">0%</div>
+                    <div class="stat-label">掌握度</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Dashboard: Sessions List -->
+        <section id="dashboard" class="dashboard">
+            <div class="dashboard-header-row">
+                <h2>📚 我的学习</h2>
+                <button id="btn-new-session" class="btn btn-secondary btn-sm">+ 新学习</button>
+            </div>
+            <div id="sessions-grid" class="sessions-grid"></div>
+            <div id="no-sessions" class="empty-state" style="display:none">
+                <div class="empty-icon">📝</div>
+                <p>还没有学习内容</p>
+                <button id="btn-start-first" class="btn btn-primary">开始学习</button>
+            </div>
+        </section>
+
+        <!-- New Session Form (Collapsible) -->
+        <section id="new-session-form" class="new-session-section" style="display:none">
+            <div class="new-session-header">
+                <h3>📖 开始新学习</h3>
+                <button id="btn-close-form" class="btn btn-ghost btn-sm">收起</button>
+            </div>
+            <div class="input-group">
+                <div class="form-field">
+                    <label for="topic">主题</label>
+                    <input type="text" id="topic" placeholder="例如：Python基础、线性回归、机器学习" value="Python基础">
+                </div>
+                <div class="form-field">
+                    <label for="level">水平</label>
+                    <select id="level">
+                        <option value="beginner" selected>🌟 零基础入门</option>
+                        <option value="intermediate">📚 有一定基础</option>
+                        <option value="advanced">🚀 深入学习</option>
+                    </select>
+                </div>
+            </div>
+            <button id="btn-generate" class="btn btn-primary">
+                <span class="btn-text">生成大纲 →</span>
+                <span class="btn-loader" style="display:none"></span>
+            </button>
+        </section>
+
+        <!-- Step 2: Syllabus -->
+        <section id="step2" class="card step" style="display:none">
+            <div class="step-header">
+                <span class="step-num">2</span>
+                <h2>教学大纲</h2>
+                <span class="tag" id="syllabus-meta"></span>
+            </div>
+            <div id="syllabus-content" class="markdown-body"></div>
+            <div class="actions">
+                <button id="btn-start" class="btn btn-primary">
+                    <span class="btn-text">开始学习 →</span>
+                    <span class="btn-loader" style="display:none"></span>
+                </button>
+                <button id="btn-back-dashboard" class="btn btn-ghost">← 返回仪表盘</button>
+            </div>
+        </section>
+
+        <!-- Step 3: Lesson Content -->
+        <section id="step3" class="card step" style="display:none">
+            <div class="step-header">
+                <span class="step-num">3</span>
+                <h2>课程内容</h2>
+                <span class="badge" id="lesson-number">第 1 课</span>
+            </div>
+            <div id="lesson-content" class="markdown-body"></div>
+            <div class="actions">
+                <button id="btn-next" class="btn btn-primary">
+                    <span class="btn-text">下一课 →</span>
+                    <span class="btn-loader" style="display:none"></span>
+                </button>
+                <button id="btn-interactive" class="btn btn-secondary">
+                    <span class="btn-text">🎯 交互式教学</span>
+                </button>
+                <button id="btn-back-2" class="btn btn-ghost">← 返回</button>
+            </div>
+        </section>
+
+        <!-- Step 4: Interactive Tutor -->
+        <section id="step4" class="card step" style="display:none">
+            <div class="step-header">
+                <span class="step-num">4</span>
+                <h2>🎯 交互式教学</h2>
+                <span class="badge" id="tutor-progress">1 / 10</span>
+            </div>
+
+            <div id="review-section" class="review-section" style="display:none">
+                <div class="review-header">📋 待复习知识点</div>
+                <div id="review-list" class="review-list"></div>
+            </div>
+
+            <div id="health-warning" class="health-warning" style="display:none"></div>
+
+            <div id="knowledge-graph-container" class="knowledge-graph"></div>
+
+            <div id="tutor-concepts" class="tutor-concepts"></div>
+
+            <div id="tutor-loading" class="tutor-loading" style="display:none">
+                <span class="spinner"></span>
+                <span>AI 正在教学中...</span>
+            </div>
+
+            <div id="tutor-explanation" class="tutor-explanation markdown-body"></div>
+
+            <div id="tutor-quiz" class="tutor-quiz" style="display:none">
+                <div id="tutor-question" class="tutor-question"></div>
+                <div id="tutor-choices" class="tutor-choices"></div>
+                <button id="btn-submit-answer" class="btn btn-primary" disabled>
+                    提交答案
+                </button>
+            </div>
+
+            <div id="tutor-feedback" class="tutor-feedback" style="display:none">
+                <div id="tutor-feedback-content"></div>
+                <div id="tutor-mastery" class="tutor-mastery"></div>
+            </div>
+
+            <div id="tutor-actions" class="tutor-actions" style="display:none">
+                <button id="btn-next-concept" class="btn btn-primary">继续下一概念 →</button>
+                <button id="btn-retry" class="btn btn-secondary">再试一次 ↻</button>
+            </div>
+
+            <button id="btn-save-exit" class="btn btn-ghost" style="margin-top:12px; width:100%;">
+                💾 保存并退出
+            </button>
+
+            <div id="tutor-complete" class="tutor-complete" style="display:none">
+                <div class="complete-icon">🎉</div>
+                <h3>学习完成！</h3>
+                <p>恭喜你已完成所有知识点的学习！</p>
+                <button id="btn-restart-tutor" class="btn btn-primary">重新学习</button>
+            </div>
+
+            <div class="actions" style="margin-top:20px">
+                <button id="btn-exit-tutor" class="btn btn-ghost">← 退出交互式教学</button>
+                <button id="btn-view-report" class="btn btn-secondary">📊 查看报告</button>
+            </div>
+        </section>
+
+        <!-- Error Box -->
+        <div id="error-box" class="error-box" style="display:none">
+            <span id="error-text"></span>
+            <button id="error-close" class="error-close">×</button>
+        </div>
+    </div>
+
+    <script src="/static/script.js"></script>
+    <script src="/static/marked.min.js"></script>
+    <script src="/static/highlight.min.js"></script>
+</body>
+</html>

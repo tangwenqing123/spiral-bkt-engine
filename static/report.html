@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学习报告 - AI 导师</title>
+    <link rel="stylesheet" href="/static/report.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="header-left">
+                <span class="header-icon">📊</span>
+                <h1>学习报告</h1>
+            </div>
+            <button class="btn-back" onclick="goBack()">
+                ← 返回首页
+            </button>
+        </header>
+
+        <div id="loading" class="loading-container">
+            <div class="loading-spinner"></div>
+            <span>正在加载学习数据...</span>
+        </div>
+
+        <div id="error" class="error-container" style="display:none">
+            <h3>❌ 获取报告失败</h3>
+            <p id="error-message"></p>
+        </div>
+
+        <div id="content" style="display:none">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-header-icon">📋</span>
+                    <h2>会话摘要</h2>
+                </div>
+                <div class="summary-meta" id="summary-meta"></div>
+                <div class="summary-grid" id="summary-grid"></div>
+                <div class="progress-bar-container">
+                    <div class="progress-bar-label">
+                        <span>学习进度</span>
+                        <span id="progress-text"></span>
+                    </div>
+                    <div class="progress-bar">
+                        <div class="progress-bar-fill" id="progress-fill"></div>
+                    </div>
+                </div>
+                <div class="duration-info" id="duration-info"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-header-icon">🩺</span>
+                    <h2>学习健康状态</h2>
+                </div>
+                <div id="health-card-container"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-header-icon">📋</span>
+                    <h2>待复习知识点</h2>
+                </div>
+                <div id="report-review-list"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-header-icon">📈</span>
+                    <h2>强弱项分析</h2>
+                </div>
+                <div class="strengths-weaknesses" id="strengths-weaknesses"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-header-icon">📚</span>
+                    <h2>概念分解</h2>
+                </div>
+                <div style="overflow-x: auto;">
+                    <table class="concept-table">
+                        <thead>
+                            <tr>
+                                <th>概念名称</th>
+                                <th>掌握度</th>
+                                <th>掌握度%</th>
+                                <th>尝试次数</th>
+                                <th>状态</th>
+                            </tr>
+                        </thead>
+                        <tbody id="concept-table-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-header-icon">🔗</span>
+                    <h2>知识图谱</h2>
+                </div>
+                <div id="knowledge-graph" class="knowledge-graph-container"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-header-icon">📉</span>
+                    <h2>学习趋势</h2>
+                </div>
+                <div class="chart-container" id="chart-container">
+                    <div class="chart-loading" id="chart-loading">加载图表中...</div>
+                    <canvas id="trend-chart"></canvas>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-header-icon">💡</span>
+                    <h2>复习推荐</h2>
+                </div>
+                <ul class="recommendations-list" id="recommendations-list"></ul>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let trendChart = null;
+
+        function goBack() {
+            window.location.href = '/';
+        }
+
+        function getSessionId() {
+            const params = new URLSearchParams(window.location.search);
+            return params.get('session_id');
+        }
+
+        function getMasteryColor(mastery) {
+            if (mastery >= 0.8) return 'green';
+            if (mastery >= 0.5) return 'yellow';
+            return 'red';
+        }
+
+        function formatDuration(durationStr) {
+            if (!durationStr) return '未知';
+            try {
+                const parts = durationStr.split(':');
+                if (parts.length >= 2) {
+                    const hours = parseInt(parts[0]);
+                    const minutes = parseInt(parts[1]);
+                    if (hours > 0) {
+                        return `${hours}小时${minutes}分钟`;
+                    }
+                    return `${minutes}分钟`;
+                }
+            } catch {}
+            return durationStr;
+        }
+
+        function getAuthHeaders() {
+            const token = localStorage.getItem('auth_token');
+            const headers = { 'Content-Type': 'application/json' };
+            if (token) headers['Authorization'] = 'Bearer ' + token;
+            return headers;
+        }
+
+        async function fetchReport(sessionId) {
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 15000);
+                const resp = await fetch(`/api/report?session_id=${sessionId}`, {
+                    headers: getAuthHeaders(),
+                    signal: controller.signal
+                });
+                clearTimeout(timeoutId);
+                const data = await resp.json();
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+                return data;
+            } catch (err) {
+                throw err;
+            }
+        }
+
+        async function fetchTutorState(sessionId) {
+            try {
+                const resp = await fetch(`/api/tutor/state?session_id=${sessionId}`, {
+                    headers: getAuthHeaders()
+                });
+                return await resp.json();
+            } catch {
+                return null;
+            }
+        }
+
+        function renderSummary(data) {
+            const summary = data.summary;
+            const masteryColor = getMasteryColor(summary.overall_mastery_avg);
+
+            document.getElementById('summary-meta').innerHTML = `
+                <div class="meta-tag">📌 ${summary.topic}</div>
+                <div class="meta-tag">🎯 ${summary.level === 'beginner' ? '入门' : summary.level === 'intermediate' ? '进阶' : '高级'}</div>
+                <div class="meta-tag">${summary.status === 'completed' ? '<span class="status-completed">✅ 已完成</span>' : '<span class="status-in-progress">⏳ 进行中</span>'}</div>
+            `;
+
+            document.getElementById('summary-grid').innerHTML = `
+                <div class="summary-item">
+                    <div class="summary-item-label">总概念数</div>
+                    <div class="summary-item-value accent">${summary.total_concepts}</div>
+                </div>
+                <div class="summary-item">
+                    <div class="summary-item-label">已掌握</div>
+                    <div class="summary-item-value green">${summary.mastered_count}</div>
+                </div>
+                <div class="summary-item">
+                    <div class="summary-item-label">完成率</div>
+                    <div class="summary-item-value ${getMasteryColor(summary.completion_rate / 100)}">${summary.completion_rate}%</div>
+                </div>
+                <div class="summary-item">
+                    <div class="summary-item-label">掌握度</div>
+                    <div class="summary-item-value ${masteryColor}">${(summary.overall_mastery_avg * 100).toFixed(1)}%</div>
+                </div>
+            `;
+
+            document.getElementById('progress-text').textContent = `${summary.mastered_count} / ${summary.total_concepts}`;
+            document.getElementById('progress-fill').style.width = `${summary.completion_rate}%`;
+            document.getElementById('duration-info').textContent = `学习时长：${formatDuration(summary.duration)}`;
+        }
+
+        function renderStrengthsWeaknesses(data) {
+            const strengths = data.strengths || [];
+            const weaknesses = data.weaknesses || [];
+
+            const strengthsHtml = strengths.length > 0 ? `
+                <ul class="sw-list">
+                    ${strengths.map(s => `
+                        <li>
+                            <span>${s.name}</span>
+                            <span class="sw-mastery green">${(s.mastery * 100).toFixed(0)}%</span>
+                        </li>
+                    `).join('')}
+                </ul>
+            ` : '<div style="color:var(--text-dim);font-size:0.9rem;text-align:center;">暂无强项</div>';
+
+            const weaknessesHtml = weaknesses.length > 0 ? `
+                <ul class="sw-list">
+                    ${weaknesses.map(w => `
+                        <li>
+                            <span>${w.name}</span>
+                            <span class="sw-mastery red">${(w.mastery * 100).toFixed(0)}%</span>
+                        </li>
+                    `).join('')}
+                </ul>
+            ` : '<div style="color:var(--text-dim);font-size:0.9rem;text-align:center;">暂无弱项</div>';
+
+            document.getElementById('strengths-weaknesses').innerHTML = `
+                <div class="sw-card strengths">
+                    <h3>⭐ 强项 (${strengths.length})</h3>
+                    ${strengthsHtml}
+                </div>
+                <div class="sw-card weaknesses">
+                    <h3>⚠️ 弱项 (${weaknesses.length})</h3>
+                    ${weaknessesHtml}
+                </div>
+            `;
+        }
+
+        function renderConceptTable(data) {
+            const breakdown = data.concept_breakdown || [];
+            const tbody = document.getElementById('concept-table-body');
+
+            tbody.innerHTML = breakdown.map(c => {
+                const color = getMasteryColor(c.mastery);
+                const percentage = (c.mastery * 100).toFixed(0);
+                return `
+                    <tr>
+                        <td><strong>${c.name}</strong></td>
+                        <td class="concept-progress-cell">
+                            <div class="concept-progress-mini">
+                                <div class="concept-progress-mini-fill ${color}" style="width:${percentage}%"></div>
+                            </div>
+                        </td>
+                        <td><span class="concept-percentage ${color}">${percentage}%</span></td>
+                        <td><span class="attempt-count">${c.attempt_count}</span></td>
+                        <td><span class="status-badge ${c.is_mastered ? 'mastered' : 'learning'}">${c.is_mastered ? '已掌握' : '学习中'}</span></td>
+                    </tr>
+                `;
+            }).join('');
+
+            if (breakdown.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="5" style="text-align:center;color:var(--text-dim);padding:20px;">暂无概念数据</td>
+                    </tr>
+                `;
+            }
+        }
+
+        function renderKnowledgeGraph(data) {
+            const kg = data.knowledge_graph || {};
+            const nodes = kg.nodes || [];
+            const edges = kg.edges || [];
+
+            if (nodes.length === 0) {
+                document.getElementById('knowledge-graph').innerHTML = '<div style="text-align:center;color:var(--text-dim);padding:20px;">暂无知识图谱数据</div>';
+                return;
+            }
+
+            const nodeWidth = 120;
+            const nodeHeight = 50;
+            const horizontalGap = 100;
+            const verticalGap = 80;
+
+            const cols = Math.min(nodes.length, 4);
+            const rows = Math.ceil(nodes.length / cols);
+            const totalWidth = cols * (nodeWidth + horizontalGap) - horizontalGap + 40;
+            const totalHeight = rows * (nodeHeight + verticalGap) - verticalGap + 40;
+
+            const nodePositions = nodes.map((n, i) => {
+                const col = i % cols;
+                const row = Math.floor(i / cols);
+                return {
+                    id: n.id,
+                    x: 20 + col * (nodeWidth + horizontalGap) + nodeWidth / 2,
+                    y: 20 + row * (nodeHeight + verticalGap) + nodeHeight / 2
+                };
+            });
+
+            function getMasteryClass(m) {
+                if (m >= 0.8) return 'mastery-high';
+                if (m >= 0.5) return 'mastery-medium';
+                return 'mastery-low';
+            }
+
+            let svgContent = `
+                <svg viewBox="0 0 ${totalWidth} ${totalHeight}" style="min-height:${totalHeight}px;">
+                    <defs>
+                        <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="var(--border)" />
+                        </marker>
+                    </defs>
+            `;
+
+            for (let i = 0; i < nodes.length; i++) {
+                const node = nodes[i];
+                const pos = nodePositions[i];
+                const masteryClass = getMasteryClass(node.mastery);
+                const x = pos.x - nodeWidth / 2;
+                const y = pos.y - nodeHeight / 2;
+
+                svgContent += `
+                    <rect
+                        class="graph-node ${masteryClass}"
+                        x="${x}" y="${y}"
+                        width="${nodeWidth}" height="${nodeHeight}"
+                    />
+                    <text class="graph-node-text" x="${pos.x}" y="${pos.y - 6}">
+                        ${node.name}
+                    </text>
+                    <text class="graph-node-text" x="${pos.x}" y="${pos.y + 10}" style="font-size:10px;fill:var(--text-dim);">
+                        ${Math.round(node.mastery * 100)}%
+                    </text>
+                `;
+            }
+
+            for (const edge of edges) {
+                const sourcePos = nodePositions.find(p => p.id === edge.source);
+                const targetPos = nodePositions.find(p => p.id === edge.target);
+
+                if (sourcePos && targetPos) {
+                    const dx = targetPos.x - sourcePos.x;
+                    const dy = targetPos.y - sourcePos.y;
+                    const angle = Math.atan2(dy, dx);
+
+                    const startX = sourcePos.x + (nodeWidth / 2) * Math.cos(angle);
+                    const startY = sourcePos.y + (nodeHeight / 2) * Math.sin(angle);
+                    const endX = targetPos.x - (nodeWidth / 2) * Math.cos(angle);
+                    const endY = targetPos.y - (nodeHeight / 2) * Math.sin(angle);
+
+                    svgContent += `
+                        <line
+                            class="graph-edge"
+                            x1="${startX}" y1="${startY}"
+                            x2="${endX}" y2="${endY}"
+                        />
+                    `;
+                }
+            }
+
+            svgContent += '</svg>';
+            document.getElementById('knowledge-graph').innerHTML = svgContent;
+        }
+
+        async function renderTrendChart(data, sessionId, retryCount) {
+            const container = document.getElementById('chart-container');
+            const loading = document.getElementById('chart-loading');
+            const canvas = document.getElementById('trend-chart');
+            if (retryCount === undefined) retryCount = 0;
+
+            loading.style.display = 'flex';
+            canvas.style.display = 'none';
+
+            // Check if Chart.js loaded
+            if (typeof Chart === 'undefined') {
+                if (retryCount >= 3) {
+                    loading.innerHTML = '<span style="color:var(--text-dim)">📊 图表暂不可用（CDN加载失败）</span>';
+                    return;
+                }
+                loading.innerHTML = '⏳ 图表库正在加载...';
+                setTimeout(() => renderTrendChart(data, sessionId, retryCount + 1), 2000);
+                return;
+            }
+
+            const colors = ['#58a6ff', '#3fb950', '#d29922', '#f85149', '#a371f7', '#db61a2', '#00d4ff'];
+            const labels = [];
+            const datasets = [];
+
+            const breakdown = data.concept_breakdown || [];
+
+            if (breakdown.length > 0) {
+                const stateData = await fetchTutorState(sessionId);
+
+                breakdown.forEach((concept, index) => {
+                    const points = [];
+
+                    if (concept.attempt_count > 0) {
+                        for (let i = 1; i <= concept.attempt_count; i++) {
+                            points.push((concept.mastery * 100).toFixed(0));
+                        }
+                    } else {
+                        points.push((concept.mastery * 100).toFixed(0));
+                    }
+
+                    labels.length = 0;
+                    for (let i = 1; i <= points.length; i++) {
+                        labels.push(`第${i}次`);
+                    }
+
+                    datasets.push({
+                        label: concept.name,
+                        data: points,
+                        borderColor: colors[index % colors.length],
+                        backgroundColor: colors[index % colors.length] + '20',
+                        borderWidth: 2,
+                        tension: 0.4,
+                        pointRadius: 4,
+                        pointBackgroundColor: colors[index % colors.length],
+                        fill: false,
+                    });
+                });
+            }
+
+            loading.style.display = 'none';
+            canvas.style.display = 'block';
+
+            if (trendChart) {
+                trendChart.destroy();
+            }
+
+            trendChart = new Chart(canvas, {
+                type: 'line',
+                data: {
+                    labels: labels.length > 0 ? labels : ['初始'],
+                    datasets: datasets.length > 0 ? datasets : [{
+                        label: '掌握度',
+                        data: [0],
+                        borderColor: '#58a6ff',
+                        backgroundColor: 'rgba(88, 166, 255, 0.1)',
+                        borderWidth: 2,
+                        tension: 0.4,
+                        fill: false,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: {
+                                color: '#8b949e',
+                                font: { size: 11 },
+                                padding: 15,
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: '#161b22',
+                            titleColor: '#e6edf3',
+                            bodyColor: '#8b949e',
+                            borderColor: '#30363d',
+                            borderWidth: 1,
+                            padding: 12,
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: '#30363d' },
+                            ticks: { color: '#8b949e', font: { size: 11 } },
+                            title: { display: true, text: '答题次数', color: '#8b949e' }
+                        },
+                        y: {
+                            min: 0,
+                            max: 100,
+                            grid: { color: '#30363d' },
+                            ticks: { color: '#8b949e', font: { size: 11 }, callback: v => v + '%' },
+                            title: { display: true, text: '掌握度 (%)', color: '#8b949e' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderRecommendations(data) {
+            const recommendations = data.recommendations || [];
+
+            if (recommendations.length === 0) {
+                document.getElementById('recommendations-list').innerHTML = `
+                    <li>暂无推荐建议</li>
+                `;
+                return;
+            }
+
+            document.getElementById('recommendations-list').innerHTML = recommendations.map(r => `
+                <li>${r}</li>
+            `).join('');
+        }
+
+        async function renderHealthCard(sessionId) {
+            const container = document.getElementById('health-card-container');
+            
+            try {
+                const stateData = await fetchTutorState(sessionId);
+                const health = stateData?.health || {};
+                
+                let status = 'healthy';
+                let icon = '✅';
+                let title = '学习状态良好';
+                let desc = '继续保持，你的学习状态很稳定';
+                
+                if (health.error_streak >= 5) {
+                    status = 'danger';
+                    icon = '🚫';
+                    title = '学习状态危险';
+                    desc = `${health.highest_error_concept || '当前概念'} 连续答错${health.error_streak}次，建议暂停学习并复习相关知识点`;
+                } else if (health.error_streak >= 3) {
+                    status = 'warning';
+                    icon = '⚠️';
+                    title = '学习状态警告';
+                    desc = `${health.highest_error_concept || '当前概念'} 连续答错${health.error_streak}次，建议多加练习`;
+                }
+                
+                container.innerHTML = `
+                    <div class="health-card ${status}">
+                        <div class="health-card-icon">${icon}</div>
+                        <div class="health-card-content">
+                            <div class="health-card-title">${title}</div>
+                            <div class="health-card-desc">${desc}</div>
+                        </div>
+                    </div>
+                `;
+            } catch {
+                container.innerHTML = `
+                    <div class="health-card healthy">
+                        <div class="health-card-icon">📊</div>
+                        <div class="health-card-content">
+                            <div class="health-card-title">学习状态正常</div>
+                            <div class="health-card-desc">暂无健康数据</div>
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        async function renderReviewList(sessionId) {
+            const container = document.getElementById('report-review-list');
+            
+            try {
+                const resp = await fetch(`/api/reviews/pending?session_id=${sessionId}`, {
+                    headers: getAuthHeaders()
+                });
+                const data = await resp.json();
+                const reviews = data.reviews || [];
+                
+                if (reviews.length === 0) {
+                    container.innerHTML = '<div style="color:var(--text-dim);font-size:0.9rem;text-align:center;padding:16px;">暂无待复习知识点</div>';
+                    return;
+                }
+                
+                container.innerHTML = `
+                    <div class="review-list">
+                        ${reviews.map(r => `
+                            <div class="review-item">
+                                <div class="review-item-info">
+                                    <div class="review-item-name">${r.concept_name}</div>
+                                    <div class="review-item-time">下次复习: ${r.next_review_at || '即将'}</div>
+                                </div>
+                                <span class="review-status">${r.status === 'pending' ? '待复习' : r.status}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            } catch {
+                container.innerHTML = '<div style="color:var(--text-dim);font-size:0.9rem;text-align:center;padding:16px;">无法获取复习数据</div>';
+            }
+        }
+
+        async function init() {
+            const sessionId = getSessionId();
+            if (!sessionId) {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('error').style.display = 'block';
+                document.getElementById('error-message').textContent = '请提供 session_id 参数';
+                return;
+            }
+
+            try {
+                const data = await fetchReport(sessionId);
+
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('content').style.display = 'block';
+
+                renderSummary(data);
+                renderStrengthsWeaknesses(data);
+                renderConceptTable(data);
+                renderKnowledgeGraph(data);
+                renderRecommendations(data);
+
+                // 图表、健康卡、复习列表异步加载，不影响主页面显示
+                renderHealthCard(sessionId).catch(() => {});
+                renderReviewList(sessionId).catch(() => {});
+                renderTrendChart(data, sessionId).catch(() => {});
+            } catch (err) {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('error').style.display = 'block';
+                document.getElementById('error-message').textContent = err.message;
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+    <script src="/static/chart.umd.min.js"></script>
+</body>
