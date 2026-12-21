@@ -22,3 +22,6 @@ Thumbs.db
 *.mp3
 *.zip
 *.rar
+
+# 运行时数据（server/测试会写这些库，跑一次测试就变脏，不入库）
+sessions_db/*.db
