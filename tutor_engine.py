@@ -19,6 +19,7 @@ from typing import Any
 
 from agent import generate_syllabus, get_llm, LEVEL_DESCRIPTIONS
 from bkt_engine import BKTTracker
+from storage import save_session, record_answer
 from langchain_core.messages import HumanMessage, SystemMessage
 
 
@@ -101,6 +102,9 @@ class TutorEngine:
 
         self._sessions[session_id] = session
 
+        # 持久化会话（V3 重写时丢失的缝，2026-12-21 接回；失败不阻断主流程）
+        self._persist(session)
+
         # 返回公开数据
         return self._public_session(session)
 
@@ -142,6 +146,7 @@ class TutorEngine:
 
         # 缓存正确答案和解析
         session["_quiz_cache"][concept_id] = {
+            "question": quiz_data.get("question", ""),
             "correct_answer": quiz_data["correct_answer"],
             "explanation_full": quiz_data.get("answer_explanation", ""),
         }
@@ -189,8 +194,9 @@ class TutorEngine:
 
         is_correct = answer.strip().upper() == correct_answer.strip().upper()
 
-        # 更新 BKT
+        # 更新 BKT（记录更新前掌握度，供答题历史使用）
         bkt = session["_bkt"]
+        mastery_before = bkt.get_mastery(concept_id)
         bkt.update(concept_id, is_correct)
         mastery = bkt.get_mastery(concept_id)
         is_mastered = bkt.is_mastered(concept_id)
@@ -198,6 +204,20 @@ class TutorEngine:
         # 更新会话掌握度记录
         session["mastery"][concept_id] = mastery
         session["updated_at"] = datetime.now().isoformat()
+
+        # 持久化：会话落库 + 答题历史入账（V3 重写时丢失的缝，2026-12-21 接回）
+        self._persist(session)
+        record_answer({
+            "session_id": session["session_id"],
+            "user_id": session.get("user_id", "anonymous"),
+            "concept_id": concept_id,
+            "question": cache.get("question", ""),
+            "correct_answer": correct_answer,
+            "user_answer": answer,
+            "is_correct": is_correct,
+            "mastery_before": mastery_before,
+            "mastery_after": mastery,
+        })
 
         # 生成反馈
         if is_correct:
@@ -337,6 +357,18 @@ class TutorEngine:
     # ============================================================
     # Internal helpers
     # ============================================================
+
+    def _persist(self, session: dict) -> None:
+        """把会话公开数据落库（剥离 _bkt/_quiz_cache 瞬态对象）。
+
+        V3 重写 tutor_engine 时丢失了旧版的 save_session 调用，导致
+        /api/report、/api/tutor/sessions 等读库端点永远查不到会话；
+        2026-12-21 接回。持久化失败不阻断教学主流程（内存态仍在）。
+        """
+        try:
+            save_session({k: v for k, v in session.items() if not k.startswith("_")})
+        except Exception:
+            pass
 
     def _resolve_session(self, session_or_id: str | dict) -> dict | None:
         """从 session_id 或 session dict 解析出 session 对象。"""

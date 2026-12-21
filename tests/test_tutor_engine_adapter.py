@@ -45,6 +45,9 @@ def engine(monkeypatch):
         TutorEngine, "_generate_quiz",
         lambda self, topic, level, concept_name, concept_desc: dict(MOCK_QUIZ),
     )
+    # 存储缝 mock：单元测试不落真实 SQLite
+    monkeypatch.setattr(tutor_engine, "save_session", lambda session: None)
+    monkeypatch.setattr(tutor_engine, "record_answer", lambda answer: None)
     return TutorEngine()
 
 
