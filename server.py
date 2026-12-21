@@ -151,7 +151,7 @@ async def api_lesson(req: LessonRequest):
 # ==================== Tutor API Routes ====================
 
 @app.post("/api/tutor/start")
-async def api_tutor_start(req: TutorStartRequest, user_id: str = Depends(get_optional_user)):
+async def api_tutor_start(req: TutorStartRequest, user_id: str = Depends(get_current_user)):
     """开始一个新的学习会话"""
     try:
         result = engine.start_session(req.topic, req.level, user_id)
@@ -161,7 +161,7 @@ async def api_tutor_start(req: TutorStartRequest, user_id: str = Depends(get_opt
 
 
 @app.post("/api/tutor/teach")
-async def api_tutor_teach(req: TutorTeachRequest, user_id: str = Depends(get_optional_user)):
+async def api_tutor_teach(req: TutorTeachRequest, user_id: str = Depends(get_current_user)):
     """获取当前知识点的教学内容"""
     try:
         result = engine.teach(req.session_id)
@@ -171,7 +171,7 @@ async def api_tutor_teach(req: TutorTeachRequest, user_id: str = Depends(get_opt
 
 
 @app.post("/api/tutor/answer")
-async def api_tutor_answer(req: TutorAnswerRequest, user_id: str = Depends(get_optional_user)):
+async def api_tutor_answer(req: TutorAnswerRequest, user_id: str = Depends(get_current_user)):
     """提交答案并更新掌握度"""
     try:
         result = engine.answer(req.session_id, req.concept_id, req.answer)
@@ -181,7 +181,7 @@ async def api_tutor_answer(req: TutorAnswerRequest, user_id: str = Depends(get_o
 
 
 @app.get("/api/tutor/state")
-async def api_tutor_state(session_id: str, user_id: str = Depends(get_optional_user)):
+async def api_tutor_state(session_id: str, user_id: str = Depends(get_current_user)):
     """获取会话状态"""
     try:
         result = engine.get_state(session_id)
