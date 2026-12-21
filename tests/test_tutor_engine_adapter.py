@@ -1,202 +1,106 @@
-"""测试 TutorEngine 适配器 - 验证旧接口在新实现下正常工作"""
+"""测试 TutorEngine 旧接口 - 在 V3 直连 LLM 实现下验证兼容别名与主流程行为
+
+V3 的 TutorEngine 不再委托 orchestrator（无 _orchestrator 属性），
+LLM 依赖收敛为三个缝：generate_syllabus / _extract_concepts / _generate_quiz。
+本文件把这三个缝替换为确定性 mock，验证旧接口（start/teach/answer/get_state/resume）
+在 mock 后端下的行为契约。
+"""
 import sys
 from pathlib import Path
-from importlib.util import spec_from_file_location, module_from_spec
 
-# 动态添加项目根目录到 Python 路径
 project_root = Path(__file__).resolve().parent.parent
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-# 手动加载所有依赖模块（按正确顺序）
-def load_agent_module(name: str, path: Path):
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = spec_from_file_location(name, path)
-    module = module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-# 加载基础模块（按依赖顺序）
-load_agent_module("agents.base_agent", project_root / "agents" / "base_agent.py")
-load_agent_module("bkt_engine", project_root / "bkt_engine.py")
-load_agent_module("agents.knowledge_tracker_agent", project_root / "agents" / "knowledge_tracker_agent.py")
-load_agent_module("agents.curriculum_agent", project_root / "agents" / "curriculum_agent.py")
-# 加载新的 5 个 agent（代替旧的 teaching_assessment_agent）
-load_agent_module("agents.teaching_agent", project_root / "agents" / "teaching_agent.py")
-load_agent_module("agents.assessment_agent", project_root / "agents" / "assessment_agent.py")
-load_agent_module("agents.evaluation_agent", project_root / "agents" / "evaluation_agent.py")
-# 最后加载 orchestrator（依赖上述所有 agent）
-load_agent_module("agents.orchestrator_agent", project_root / "agents" / "orchestrator_agent.py")
-
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
 
-# 现在导入
+import tutor_engine
 from tutor_engine import TutorEngine
 
-
-@pytest.fixture
-def mock_orchestrator():
-    """创建 mock 的 orchestrator"""
-    mock = MagicMock()
-
-    # Mock start_session
-    async def mock_start_session(ctx):
-        ctx.agent_results["orchestrator"] = {
-            "session_id": "test-session-001",
-            "concepts": [
-                {"concept_id": "var", "name": "变量", "description": "容器"},
-                {"concept_id": "type", "name": "数据类型", "description": "分类"},
-            ],
-            "mastery": {"var": 0.3, "type": 0.3},
-            "syllabus": "# Python基础",
-        }
-        return ctx
-
-    # Mock teach
-    async def mock_teach(ctx):
-        ctx.agent_results["orchestrator"] = {
-            "session_id": ctx.input_data.get("session_id"),
-            "concept_id": "var",
-            "concept_name": "变量",
-            "explanation": "变量是容器",
-            "question": "什么是变量？",
-            "choices": ["A. 容器", "B. 函数", "C. 类", "D. 模块"],
-            "correct_answer": "A",
-            "hint": "想想盒子",
-            "mastery": 0.3,
-            "current_index": 0,
-            "total_concepts": 2,
-        }
-        return ctx
-
-    # Mock answer
-    async def mock_answer(ctx):
-        answer = ctx.input_data.get("answer")
-        ctx.agent_results["orchestrator"] = {
-            "session_id": ctx.input_data.get("session_id"),
-            "concept_id": ctx.input_data.get("concept_id"),
-            "correct": answer == "A",
-            "correct_answer": "A",
-            "feedback": "正确！" if answer == "A" else "错误",
-            "mastery": 0.85 if answer == "A" else 0.35,
-            "is_mastered": answer == "A",
-            "recommended_action": "next" if answer == "A" else "continue",
-            "current_index": 1 if answer == "A" else 0,
-            "total_concepts": 2,
-            "all_mastery": {"var": 0.85, "type": 0.3},
-        }
-        return ctx
-
-    # Mock get_state
-    async def mock_get_state(ctx):
-        ctx.agent_results["orchestrator"] = {
-            "session_id": ctx.input_data.get("session_id"),
-            "topic": "Python基础",
-            "level": "beginner",
-            "status": "in_progress",
-            "current_index": 0,
-            "total_concepts": 2,
-            "concepts": [
-                {"concept_id": "var", "name": "变量", "mastery": 0.3},
-                {"concept_id": "type", "name": "数据类型", "mastery": 0.3},
-            ],
-            "mastery": {"var": 0.3, "type": 0.3},
-        }
-        return ctx
-
-    # Mock restore_session
-    async def mock_restore(ctx):
-        session_data = ctx.input_data.get("session_data", {})
-        ctx.agent_results["orchestrator"] = {
-            "session_id": session_data.get("session_id"),
-            "concepts": session_data.get("concepts", []),
-            "mastery": session_data.get("mastery", {}),
-            "current_index": session_data.get("current_index", 0),
-            "total_concepts": len(session_data.get("concepts", [])),
-            "status": session_data.get("status", "in_progress"),
-        }
-        return ctx
-
-    # Mock process to dispatch based on request_type
-    async def mock_process(ctx):
-        if ctx.request_type == "start_session":
-            return await mock_start_session(ctx)
-        elif ctx.request_type == "teach":
-            return await mock_teach(ctx)
-        elif ctx.request_type == "answer":
-            return await mock_answer(ctx)
-        elif ctx.request_type == "get_state":
-            return await mock_get_state(ctx)
-        elif ctx.request_type == "restore_session":
-            return await mock_restore(ctx)
-        else:
-            ctx.agent_results["orchestrator"] = {"error": "Unknown request"}
-            return ctx
-
-    mock.process = mock_process
-    return mock
+# mock 数据：与旧 orchestrator mock 的返回形状一致
+MOCK_SYLLABUS = "# Python基础"
+MOCK_CONCEPTS = [
+    {"concept_id": "var", "name": "变量", "description": "容器", "dependency_ids": []},
+    {"concept_id": "type", "name": "数据类型", "description": "分类", "dependency_ids": ["var"]},
+]
+MOCK_QUIZ = {
+    "explanation": "变量是容器",
+    "question": "什么是变量？",
+    "choices": ["A. 容器", "B. 函数", "C. 类", "D. 模块"],
+    "correct_answer": "A",
+    "answer_explanation": "选项A正确描述了变量的定义。",
+    "hint": "想想盒子",
+}
 
 
 @pytest.fixture
-def engine(mock_orchestrator):
-    """创建带 mock 的 engine"""
-    eng = TutorEngine()
-    eng._orchestrator = mock_orchestrator
-    return eng
+def engine(monkeypatch):
+    """把 TutorEngine 的三个 LLM 缝替换为确定性 mock，返回干净引擎实例。"""
+    monkeypatch.setattr(tutor_engine, "generate_syllabus", lambda topic, level: MOCK_SYLLABUS)
+    monkeypatch.setattr(
+        TutorEngine, "_extract_concepts",
+        lambda self, topic, level, syllabus: [dict(c) for c in MOCK_CONCEPTS],
+    )
+    monkeypatch.setattr(
+        TutorEngine, "_generate_quiz",
+        lambda self, topic, level, concept_name, concept_desc: dict(MOCK_QUIZ),
+    )
+    return TutorEngine()
 
 
 def test_start_session(engine):
     """测试 start_session 旧接口"""
-    with patch("tutor_engine.save_session"):
-        result = engine.start_session("Python基础", "beginner")
+    result = engine.start_session("Python基础", "beginner")
 
     assert "session_id" in result
-    assert result["session_id"] == "test-session-001"
+    assert isinstance(result["session_id"], str) and result["session_id"]
     assert len(result["concepts"]) == 2
-    assert "syllabus" in result
+    assert result["syllabus"] == MOCK_SYLLABUS
     assert "mastery" in result
 
 
 def test_teach(engine):
-    """测试 teach 旧接口"""
-    with patch("tutor_engine.save_session"):
-        result = engine.teach("test-session-001")
+    """测试 teach 旧接口（teach_concept 的别名）"""
+    sid = engine.start_session("Python基础", "beginner")["session_id"]
+    result = engine.teach(sid)
 
-    assert result["session_id"] == "test-session-001"
+    assert result["session_id"] == sid
     assert result["concept_id"] == "var"
     assert result["concept_name"] == "变量"
     assert "explanation" in result
-    assert "question" in result
+    assert result["question"] == "什么是变量？"
     assert result["correct_answer"] == "A"
 
 
 def test_answer_correct(engine):
-    """测试 answer 答对"""
-    with patch("tutor_engine.save_session"):
-        result = engine.answer("test-session-001", "var", "A")
+    """测试 answer 答对（evaluate_answer 的别名）：答对后越过阈值并推进进度"""
+    sid = engine.start_session("Python基础", "beginner")["session_id"]
+    engine.teach(sid)
+    result = engine.answer(sid, "var", "A")
 
     assert result["correct"] is True
-    assert result["mastery"] == 0.85
+    assert result["mastery"] > 0.8
     assert result["is_mastered"] is True
-    assert result["recommended_action"] == "next"
+    # V3 引擎契约：答对且已掌握 → 动作=continue 且前进到下一概念（最后一个概念则为 completed）
+    assert result["recommended_action"] == "continue"
+    assert result["current_index"] == 1
 
 
 def test_answer_wrong(engine):
-    """测试 answer 答错"""
-    with patch("tutor_engine.save_session"):
-        result = engine.answer("test-session-001", "var", "B")
+    """测试 answer 答错：低掌握度时引擎设计为建议重试"""
+    sid = engine.start_session("Python基础", "beginner")["session_id"]
+    engine.teach(sid)
+    result = engine.answer(sid, "var", "B")
 
     assert result["correct"] is False
     assert result["mastery"] < 0.8
-    assert result["recommended_action"] == "continue"
+    assert result["recommended_action"] == "retry"
 
 
 def test_get_state(engine):
-    """测试 get_state 旧接口"""
-    result = engine.get_state("test-session-001")
+    """测试 get_state 旧接口（get_session_state 的别名）"""
+    sid = engine.start_session("Python基础", "beginner")["session_id"]
+    result = engine.get_state(sid)
 
     assert result["topic"] == "Python基础"
     assert result["level"] == "beginner"
@@ -227,18 +131,7 @@ def test_resume_session(engine):
 
 def test_session_not_found():
     """测试不存在的 session"""
-
-    # Create a mock that returns error
-    mock = MagicMock()
-
-    async def mock_not_found(ctx):
-        ctx.agent_results["orchestrator"] = {"error": "Session not found"}
-        return ctx
-
-    mock.process = mock_not_found
-
     eng = TutorEngine()
-    eng._orchestrator = mock
     result = eng.get_state("non-existent")
 
     assert "error" in result

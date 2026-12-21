@@ -62,6 +62,8 @@ async def test_dependency_ids_in_generate():
         return concepts
 
     agent._extract_concepts = mock_extract_concepts
+    # _parse_concepts 在调用 _extract_concepts 前会先取 LLM，这里一并 mock 避免依赖真实 key
+    agent._get_llm = lambda: None
 
     ctx = AgentContext(
         session_id="test",
