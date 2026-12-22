@@ -40,8 +40,8 @@ Curriculum  Teaching Assessment Evaluation KnowledgeTracker StudentProfile
 +依赖图     +代码例   +干扰项   +补救建议   +路径推荐      +难度自适应
 ```
 
-- 调 LLM 的 4 个：Curriculum / Teaching / Assessment / Evaluation（开放题）
-- 纯算法的 2 个：KnowledgeTracker（BKT）、StudentProfile（统计）
+- 调 LLM 的 3 个：Curriculum / Teaching / Assessment（Evaluation 名义上属于此类，当前实现是纯字符串比对，未走 LLM）
+- 纯算法的 3 个：KnowledgeTracker（BKT）、StudentProfile（统计）、Evaluation（现状）
 - 统一接口：`agents/base_agent.py` 的 `BaseAgent.process(AgentContext)`，结果都写进 `context.agent_results["<agent名>"]`
 
 ---
@@ -83,10 +83,10 @@ GET /api/report?session_id=…
 | `agents/orchestrator_agent.py` | 604 | 调度中心，核心逻辑都在 start/teach/answer 三条链上 |
 | `agents/student_profile_agent.py` | 474 | 跨会话画像 + 自适应难度 |
 | `agents/curriculum_agent.py` | 188 | 大纲生成、知识点提取、依赖图 |
-| `agents/assessment_agent.py` | 122 | 出题（选择/判断/填空） |
-| `agents/teaching_agent.py` | 114 | 讲解、类比、代码示例 |
+| `agents/assessment_agent.py` | 122 | 出题（实际实现：四选一 + 判断两种，无填空/代码题） |
+| `agents/teaching_agent.py` | 114 | 讲解、类比、代码示例（讲解由 LLM 生成，含代码示例） |
 | `agents/knowledge_tracker_agent.py` | 92 | 包装 `bkt_engine.BKTTracker` 做追踪与推荐 |
-| `agents/evaluation_agent.py` | 45 | 判卷 + 反馈（开放题走 LLM） |
+| `agents/evaluation_agent.py` | 45 | 判卷 + 反馈（当前实现：答案字符串比对；V3 文档所称「开放题走 LLM」未落地） |
 | `agents/base_agent.py` | 29 | `BaseAgent` + `AgentContext` 统一接口 |
 | `tutor_engine.py` | 583 | 适配层：`start_session / teach_concept / evaluate_answer / get_session_state / resume_session`（`teach / answer / get_state` 是别名） |
 | `storage.py` | 1208 | SQLite 持久化，8 张表，函数式 API（见第六节） |
