@@ -187,9 +187,11 @@ class TutorEngine:
         if not session:
             return {"error": "session not found"}
 
-        # 从缓存获取正确答案
-        cache = session["_quiz_cache"].get(concept_id, {})
-        correct_answer = cache.get("correct_answer", "A")
+        # 从缓存获取正确答案（未 teach 过该概念时明确报错，绝不退回默认值判卷）
+        cache = session["_quiz_cache"].get(concept_id)
+        if not cache or "correct_answer" not in cache:
+            return {"error": "quiz not found; call teach first"}
+        correct_answer = cache["correct_answer"]
         answer_explanation = cache.get("explanation_full", "")
 
         is_correct = answer.strip().upper() == correct_answer.strip().upper()
@@ -205,8 +207,7 @@ class TutorEngine:
         session["mastery"][concept_id] = mastery
         session["updated_at"] = datetime.now().isoformat()
 
-        # 持久化：会话落库 + 答题历史入账（V3 重写时丢失的缝，2026-12-21 接回）
-        self._persist(session)
+        # 答题历史入账（进度/掌握度随后由 _persist 统一落库，保证索引推进后落的是最终态）
         record_answer({
             "session_id": session["session_id"],
             "user_id": session.get("user_id", "anonymous"),
@@ -247,6 +248,9 @@ class TutorEngine:
                 recommended_action = "completed"
             else:
                 session["current_index"] = next_idx
+
+        # 持久化：会话落库（必须在索引推进之后，保证库里是最终态；2026-12-22 修正顺序）
+        self._persist(session)
 
         return {
             "session_id": session["session_id"],
@@ -322,7 +326,8 @@ class TutorEngine:
             "created_at": session_data.get("created_at", datetime.now().isoformat()),
             "updated_at": session_data.get("updated_at", datetime.now().isoformat()),
             "_bkt": bkt,
-            "_quiz_cache": {},
+            # 恢复随会话持久化的 quiz 缓存（teaching_cache 列），否则判卷会退化到默认值
+            "_quiz_cache": dict(session_data.get("teaching_cache", {}) or {}),
         }
 
         self._sessions[session_id] = session
@@ -366,7 +371,11 @@ class TutorEngine:
         2026-12-21 接回。持久化失败不阻断教学主流程（内存态仍在）。
         """
         try:
-            save_session({k: v for k, v in session.items() if not k.startswith("_")})
+            public = {k: v for k, v in session.items() if not k.startswith("_")}
+            # quiz 缓存随会话持久化（存入 teaching_cache 列）：否则 resume 后判卷
+            # 会退化到缓存未命中，进而被默认值接管（2026-12-22 判卷错位 bug 的根因之一）
+            public["teaching_cache"] = session.get("_quiz_cache", {})
+            save_session(public)
         except Exception:
             pass
 

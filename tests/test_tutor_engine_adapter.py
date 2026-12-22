@@ -141,5 +141,88 @@ def test_session_not_found():
     assert "not found" in result["error"].lower()
 
 
+# ==================== 2026-12-22 回归：MCP 链路判卷错位与进度不落库 ====================
+#
+# 实测发现的三层 bug（用户答 B 被判错、掌握度被误扣）：
+#   1. evaluate_answer 缓存未命中时静默用默认值 "A" 判卷（tutor_engine.py）
+#   2. resume_session 把 _quiz_cache 硬置空，而 MCP 每次答题前都会 resume → 缓存必丢
+#   3. _persist 在 current_index 推进之前执行 → 进度永远落不了库
+# 三个测试分别钉住这三个缝，修复前必须红，修复后必须绿。
+
+
+def _mock_seams(monkeypatch, quiz: dict, saved: dict | None = None):
+    """按需 mock 三个 LLM 缝与存储缝；saved 传 dict 时捕获 _persist 落库的公开数据。"""
+    monkeypatch.setattr(tutor_engine, "generate_syllabus", lambda topic, level: MOCK_SYLLABUS)
+    monkeypatch.setattr(
+        TutorEngine, "_extract_concepts",
+        lambda self, topic, level, syllabus: [dict(c) for c in MOCK_CONCEPTS],
+    )
+    monkeypatch.setattr(
+        TutorEngine, "_generate_quiz",
+        lambda self, topic, level, concept_name, concept_desc: dict(quiz),
+    )
+    if saved is None:
+        monkeypatch.setattr(tutor_engine, "save_session", lambda session: None)
+    else:
+        monkeypatch.setattr(tutor_engine, "save_session", lambda session: saved.update(session))
+    monkeypatch.setattr(tutor_engine, "record_answer", lambda answer: None)
+
+
+QUIZ_ANSWER_B = dict(MOCK_QUIZ, correct_answer="B")  # 正确答案故意非默认值 A
+
+
+def test_answer_after_resume_grades_persisted_quiz(monkeypatch):
+    """回归 bug 1+2：resume（模拟 MCP 答题前从库重读）之后判卷必须用 teach 缓存的真实答案。
+
+    修复前：resume 清空 _quiz_cache → 判卷退回默认 'A' → 答 B 被误判错。
+    """
+    saved: dict = {}
+    _mock_seams(monkeypatch, QUIZ_ANSWER_B, saved)
+
+    eng = TutorEngine()
+    sid = eng.start_session("Python基础", "beginner")["session_id"]
+    eng.teach(sid)
+
+    # 模拟 MCP 链路：另一个进程/重连后从库重读再 resume
+    eng2 = TutorEngine()
+    eng2.resume_session(saved)
+    result = eng2.answer(sid, "var", "B")
+
+    assert "error" not in result
+    assert result["correct"] is True
+    assert result["correct_answer"] == "B"
+
+
+def test_answer_without_teach_returns_error_not_default(monkeypatch):
+    """回归 bug 1：没有 quiz 缓存时必须明确报错，绝不静默用默认 'A' 判卷。
+
+    修复前：故意答 A 会被默认值判成"答对"——判卷结果与题目无关。
+    """
+    _mock_seams(monkeypatch, QUIZ_ANSWER_B)
+
+    eng = TutorEngine()
+    sid = eng.start_session("Python基础", "beginner")["session_id"]
+    # 不 teach，直接答题（缓存必然为空；故意答 A 以暴露默认值行为）
+    result = eng.answer(sid, "var", "A")
+
+    assert "error" in result
+
+
+def test_current_index_persisted_after_answer(monkeypatch):
+    """回归 bug 3：答题推进 current_index 之后必须落库。
+
+    修复前：_persist 在索引推进之前执行，库里永远是旧进度。
+    """
+    saved: dict = {}
+    _mock_seams(monkeypatch, MOCK_QUIZ, saved)
+
+    eng = TutorEngine()
+    sid = eng.start_session("Python基础", "beginner")["session_id"]
+    eng.teach(sid)
+    eng.answer(sid, "var", "A")
+
+    assert saved.get("current_index") == 1
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
