@@ -1,0 +1,35 @@
+{
+  "hooks": {
+    "enabled": true,
+    "events": {
+      "PreToolUse": [
+        {
+          "matcher": "Bash",
+          "hooks": [
+            {
+              "type": "process",
+              "command": "C:\\Users\\25714\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+              "args": ["${ZCODE_PROJECT_DIR}/.zcode/hooks/secret_gate.py"],
+              "timeoutMs": 150000,
+              "statusMessage": "密钥扫描门（git push/commit → gitleaks）"
+            }
+          ]
+        }
+      ],
+      "Stop": [
+        {
+          "matcher": "完成|通过|修好|全绿|DONE",
+          "hooks": [
+            {
+              "type": "process",
+              "command": "C:\\Users\\25714\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+              "args": ["${ZCODE_PROJECT_DIR}/.zcode/hooks/stop_gate.py"],
+              "timeoutMs": 30000,
+              "statusMessage": "完成门（验证记录新鲜度检查）"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
