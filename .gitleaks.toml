@@ -1,0 +1,14 @@
+title = "spiral-bkt-engine 密钥门白名单（2026-12-23 补；与 agents-learning 同款口径）"
+
+[extend]
+useDefault = true
+
+# ── 教学文档原样引用的实验夹具字面量（字母序 A–T，非凭据；2026-12-23 三分诊）：hooks/README 的取样指引 ──
+# 只放行 .md 路径里这一个精确串；带 -/_ 前缀的真格式密钥仍会拦。
+[[rules]]
+id = "gitlab-pat"
+  [[rules.allowlists]]
+  description = "hooks/README 里引用的实验夹具字面量（非凭据）；只放行 .md 路径里这一个精确串"
+  paths = ['\.md$']
+  regexes = ['glpat-ABCDEFGHIJKLMNOPQRST']
+  condition = "AND"
