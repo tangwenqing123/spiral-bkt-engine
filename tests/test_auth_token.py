@@ -97,10 +97,11 @@ def test_api_with_invalid_token(client):
 def test_api_login_register_return_token(client):
     import uuid
     username = f"testtokenuser_{uuid.uuid4().hex[:8]}"
-    
+    password = "pw_" + uuid.uuid4().hex[:12]
+
     register_resp = client.post(
         "/api/auth/register",
-        json={"username": username, "password": "password123"}
+        json={"username": username, "password": password}
     )
     assert register_resp.status_code == 200
     data = register_resp.json()
@@ -110,7 +111,7 @@ def test_api_login_register_return_token(client):
     
     login_resp = client.post(
         "/api/auth/login",
-        json={"username": username, "password": "password123"}
+        json={"username": username, "password": password}
     )
     assert login_resp.status_code == 200
     data = login_resp.json()
@@ -122,10 +123,11 @@ def test_api_login_register_return_token(client):
 def test_api_with_valid_token(client):
     import uuid
     username = f"validtokenuser_{uuid.uuid4().hex[:8]}"
-    
+    password = "pw_" + uuid.uuid4().hex[:12]
+
     register_resp = client.post(
         "/api/auth/register",
-        json={"username": username, "password": "password123"}
+        json={"username": username, "password": password}
     )
     assert register_resp.status_code == 200
     token = register_resp.json()["token"]

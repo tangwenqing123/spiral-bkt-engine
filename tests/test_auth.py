@@ -48,8 +48,9 @@ def test_duplicate_username():
 
 
 def test_create_user_with_password():
+    import uuid
     username = 'hash_test_user'
-    password = 'test_password_hash'
+    password = "pw_" + uuid.uuid4().hex[:12]
     user_id = storage.create_user_with_password(username, password)
     
     assert user_id is not None
@@ -63,7 +64,8 @@ def test_create_user_with_password():
 
 
 def test_hash_password():
-    password = 'test_password'
+    import uuid
+    password = "pw_" + uuid.uuid4().hex[:12]
     hashed = storage.hash_password(password)
     expected = hashlib.sha256(password.encode('utf-8')).hexdigest()
     assert hashed == expected
