@@ -50,6 +50,7 @@ def test_report_nonexistent_session(auth_headers):
     assert "会话不存在" in data["error"]
 
 
+@pytest.mark.llm
 def test_report_summary_fields(auth_headers):
     """Test report returns complete summary fields after session + teach + answer."""
     start_response = client.post(
@@ -106,6 +107,7 @@ def test_report_summary_fields(auth_headers):
     assert "recommendations" in report_data
 
 
+@pytest.mark.llm
 def test_report_weaknesses(auth_headers):
     """Test that weaknesses are detected after wrong answers."""
     start_response = client.post(
@@ -146,6 +148,7 @@ def test_report_weaknesses(auth_headers):
     assert len(report_data["recommendations"]) > 0
 
 
+@pytest.mark.llm
 def test_report_knowledge_graph(auth_headers):
     """Test that knowledge graph contains nodes and edges."""
     start_response = client.post(

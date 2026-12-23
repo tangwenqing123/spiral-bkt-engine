@@ -120,6 +120,7 @@ def test_api_login_register_return_token(client):
     assert len(data["token"]) == 32
 
 
+@pytest.mark.llm
 def test_api_with_valid_token(client):
     import uuid
     username = f"validtokenuser_{uuid.uuid4().hex[:8]}"
